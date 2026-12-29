@@ -1,7 +1,5 @@
 <div align="center">
 
-<img src="../Logo.png" alt="Ikon BitChord" width="140" />
-
 # BitChord CUstom
 
 Fork pribadi dari [BitChord](https://github.com/TeamBitChord/BitChord), pemutar YouTube Music untuk Android.
