@@ -501,6 +501,8 @@ object StreamResolver {
                 TrackLog.w(TAG, "$videoId is not playable: $reason; not asking again for 10 minutes")
                 throw PermanentlyUnplayableException(reason)
             }
+            // Fork: third-party instances as a last resort; see [FallbackStreamResolver].
+            FallbackStreamResolver.resolve(videoId, maxKbps()) { probe(it) == Probe.OK }?.let { return it }
             throw e
         }
         TrackLog.d(TAG, "TIMING $videoId total resolve: ${MonotonicClock.nowMs() - resolveStart}ms")

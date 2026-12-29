@@ -1,0 +1,107 @@
+name: Fork release
+
+# Builds this fork's phone APK with upstream's latest release merged in, and
+# publishes it as a release here, which is what the app's updater reads.
+# The merge exists only on the build machine; nothing is pushed back.
+
+on:
+  push:
+    branches: [custom-fallback]
+  workflow_dispatch:
+  schedule:
+    - cron: '17 2 * * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fork-release
+  cancel-in-progress: false
+
+env:
+  UPSTREAM: TeamBitChord/BitChord
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Find upstream's latest release
+        id: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api "repos/$UPSTREAM/releases/latest" --jq .tag_name)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          # The daily run has nothing to do when this release is already in a build.
+          built=$(gh release view --repo "$GITHUB_REPOSITORY" --json body --jq .body 2>/dev/null || true)
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && grep -qxF "upstream: $tag" <<< "$built"; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Merge upstream release
+        if: steps.upstream.outputs.skip != 'true'
+        env:
+          TAG: ${{ steps.upstream.outputs.tag }}
+        run: |
+          git config user.name "fork-release"
+          git config user.email "actions@users.noreply.github.com"
+          git fetch --no-tags "https://github.com/$UPSTREAM.git" "refs/tags/$TAG"
+          git merge --no-edit FETCH_HEAD
+
+      - name: Set up JDK 17
+        if: steps.upstream.outputs.skip != 'true'
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Set up signing
+        if: steps.upstream.outputs.skip != 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          # Without the key the APK comes out unsigned and cannot be installed.
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::Secret KEYSTORE_BASE64 is not set"
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > fork-release.p12
+          {
+            echo "storeFile=fork-release.p12"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > keystore.properties
+
+      - name: Build
+        if: steps.upstream.outputs.skip != 'true'
+        env:
+          FORK_BUILD_NUMBER: ${{ github.run_number }}
+        run: bash gradlew :app:assembleProdRelease -Pbitchord.bundleWear=false
+
+      - name: Publish release
+        if: steps.upstream.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.upstream.outputs.tag }}
+        run: |
+          out=app/build/outputs/apk/prod/release
+          # The same versionName the build gave the app, read back from its metadata.
+          version=$(jq -r '.elements[0].versionName' "$out/output-metadata.json")
+          cp "$out"/*universal*.apk "BitChord-v$version.apk"
+          cp "$out"/*arm64-v8a*.apk "BitChord-v${version}_arm64-v8a.apk"
+          gh release create "v$version" BitChord-v*.apk \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "v$version" \
+            --notes "upstream: $TAG" \
+            --latest

@@ -2092,6 +2092,9 @@ fun SettingsScreen(
             }
         }
 
+        // Fork: update controls, kept in their own file.
+        if (section == SettingsCategory.MISCELLANEOUS) ForkUpdateSettings()
+
         // No footer: it only restated the stop-on-close row's own subtitle,
         // which sits four rows above it and says the same thing in fewer words.
         if (shows(SettingsCategory.MISCELLANEOUS)) SearchableSettingsGroup(search, header = stringResource(R.string.miscellaneous)) {

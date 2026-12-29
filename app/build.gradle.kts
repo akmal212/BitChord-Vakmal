@@ -92,7 +92,15 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = rootProject.extra["bitchordVersionCode"] as Int
-        versionName = rootProject.extra["bitchordVersionName"] as String
+        // Fork: CI's run number goes on as a fourth part (1.12 -> 1.12.0.7), so
+        // every build reads as newer than the last to the in-app updater.
+        val baseVersion = rootProject.extra["bitchordVersionName"] as String
+        val forkBuild = System.getenv("FORK_BUILD_NUMBER").orEmpty()
+        versionName = if (forkBuild.isEmpty()) {
+            baseVersion
+        } else {
+            (baseVersion.split(".") + listOf("0", "0")).take(3).joinToString(".") + ".$forkBuild"
+        }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -113,6 +121,8 @@ android {
         // the same GitHub release, told apart by file name. See
         // AppUpdateChecker.apkAssetUrl.
         buildConfigField("String", "UPDATE_APK_PREFIX", "\"BitChord-\"")
+        // Fork: GitHub Actions sets this to the repo being built.
+        buildConfigField("String", "UPDATE_REPO", "\"${System.getenv("GITHUB_REPOSITORY").orEmpty()}\"")
     }
 
     splits {
